@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Weather App — India</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Arial, sans-serif; }
+    body {
+      min-height: 100vh; margin: 0;
+      background: linear-gradient(135deg, #2193b0, #6dd5ed);
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+    }
+    .app {
+      width: 100%; max-width: 880px;
+      background: rgba(255,255,255,0.92); border-radius: 14px; padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+    }
+    .header { display:flex; gap:12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .title { font-weight: 700; font-size: 20px; }
+    .search {
+      display:flex; gap:8px; width: 100%; max-width: 420px;
+    }
+    .search input {
+      flex:1; padding: 10px 12px; border: 1px solid #d0d7de; border-radius: 8px;
+      outline: none;
+    }
+    .btn {
+      padding: 10px 14px; border: 0; border-radius: 8px; cursor: pointer;
+      background:#2193b0; color:#fff; font-weight:600;
+    }
+    .btn.secondary { background:#e9eef3; color:#111; }
+    .quick {
+      margin-top: 12px; display:flex; flex-wrap: wrap; gap:8px;
+    }
+    .quick .chip {
+      border:1px solid #cbd5e1; padding:6px 10px; border-radius:999px; cursor:pointer; background:#fff;
+    }
+    .grid {
+      display:grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap:14px; margin-top:18px;
+    }
+    .card {
+      background:#ffffff; border:1px solid #eef2f7; border-radius:12px; padding:14px;
+      display:flex; flex-direction:column; align-items:center; text-align:center;
+    }
+    .place { font-weight:700; margin:6px 0 2px; }
+    .region { font-size:12px; color:#5b6b7a; margin-bottom:8px; }
+    .temp { font-size:38px; font-weight:800; margin:6px 0; }
+    .meta { font-size:14px; color:#334155; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:10px; }
+    .tag { background:#f1f5f9; padding:6px 8px; border-radius:8px; font-size:12px; }
+    .error { color:#b91c1c; background:#fee2e2; border:1px solid #fecaca; padding:10px; border-radius:8px; margin-top:12px; }
+    .footer { margin-top: 14px; font-size:12px; color:#475569; text-align:center; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="title">🌦️ Weather App (India)</div>
+      <div class="search">
+        <input id="cityInput" placeholder="City टाइप करें… (e.g., Delhi, Mumbai, Patna)" />
+        <button class="btn" id="searchBtn">Search</button>
+      </div>
+      <button class="btn secondary" id="geoBtn">📍 Use My Location</button>
+    </div>
+
+    <div class="quick">
+      <span class="chip" data-city="Delhi">Delhi</span>
+      <span class="chip" data-city="Mumbai">Mumbai</span>
+      <span class="chip" data-city="Patna">Patna (Bihar)</span>
+      <span class="chip" data-city="Bhopal">Bhopal</span>
+      <span class="chip" data-city="Kolkata">Kolkata</span>
+      <span class="chip" data-city="Chennai">Chennai</span>
+    </div>
+
+    <div id="error" class="error" style="display:none;"></div>
+    <div id="grid" class="grid"></div>
+
+    <div class="footer">Data by WeatherAPI.com • Tip: एक साथ कई शहर देखने के लिए chips पर क्लिक करें</div>
+  </div>
+
+  <script>
+    const apiKey = "3ac44b92f171450f932170518252208";
+
+    const grid   = document.getElementById('grid');
+    const errBox = document.getElementById('error');
+    const input  = document.getElementById('cityInput');
+
+    document.getElementById('searchBtn').addEventListener('click', () => addCity(input.value.trim()));
+    document.getElementById('geoBtn').addEventListener('click', useGeolocation);
+    document.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => addCity(ch.dataset.city)));
+
+    const shown = new Set(); // duplicate cards रोकने के लिए
+
+    async function addCity(query) {
+      hideError();
+      if (!query) { showError("कृपया city का नाम लिखें."); return; }
+      // allow pincode or lat,long भी
+      try {
+        const card = await fetchCard(query);
+        if (shown.has(card.key)) {
+          showError(`${card.name} पहले से दिख रहा है.`);
+          return;
+        }
+        shown.add(card.key);
+        grid.prepend(renderCard(card));
+      } catch (e) {
+        showError(e.message || "कुछ गड़बड़ है. बाद में कोशिश करें.");
+      }
+    }
+
+    async function useGeolocation() {
+      hideError();
+      if (!('geolocation' in navigator)) {
+        showError("आपके ब्राउज़र में geolocation सपोर्ट नहीं है.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const q = `${pos.coords.latitude},${pos.coords.longitude}`;
+        try {
+          const card = await fetchCard(q);
+          if (!shown.has(card.key)) {
+            shown.add(card.key);
+            grid.prepend(renderCard(card));
+          }
+        } catch (e) { showError(e.message || "लोकेशन से fetch नहीं हो सका."); }
+      }, () => showError("लोकेशन परमिशन डिनाय हो गई."));
+    }
+
+    async function fetchCard(q) {
+      const url = `https://api.weatherapi.com/v1/current.json?key=${apiKey}&q=${encodeURIComponent(q)}&aqi=no`;
+      const r = await fetch(url);
+      if (!r.ok) throw new Error("City नहीं मिली या API error.");
+      const data = await r.json();
+
+      return {
+        key: `${data.location.lat},${data.location.lon}`,
+        name: data.location.name,
+        region: data.location.region || data.location.tz_id,
+        country: data.location.country,
+        localtime: data.location.localtime,
+        icon: `https:${data.current.condition.icon}`,
+        text: data.current.condition.text,
+        tempC: Math.round(data.current.temp_c),
+        feelsC: Math.round(data.current.feelslike_c),
+        humidity: data.current.humidity,
+        windKph: Math.round(data.current.wind_kph),
+        gustKph: Math.round(data.current.gust_kph || data.current.wind_kph),
+        uv: data.current.uv,
+        cloud: data.current.cloud,
+        precipMm: data.current.precip_mm
+      };
+    }
+
+    function renderCard(d) {
+      const el = document.createElement('div');
+      el.className = 'card';
+      el.innerHTML = `
+        <img src="${d.icon}" alt="${d.text}" loading="lazy" />
+        <div class="place">${d.name}, ${d.country}</div>
+        <div class="region">${d.region} • ${d.localtime}</div>
+        <div class="temp">${d.tempC}°C</div>
+        <div class="meta">${d.text}</div>
+        <div class="row">
+          <span class="tag">Feels like: ${d.feelsC}°C</span>
+          <span class="tag">Humidity: ${d.humidity}%</span>
+          <span class="tag">Wind: ${d.windKph} kph</span>
+          <span class="tag">UV: ${d.uv}</span>
+          <span class="tag">Cloud: ${d.cloud}%</span>
+          <span class="tag">Precip: ${d.precipMm} mm</span>
+        </div>
+      `;
+      return el;
+    }
+
+    function showError(msg) {
+      errBox.textContent = msg;
+      errBox.style.display = 'block';
+    }
+    function hideError() {
+      errBox.style.display = 'none';
+      errBox.textContent = '';
+    }
+
+
+    ["Delhi", "Mumbai", "Patna" ,"chennai"].forEach(addCity);
+  </script>
+</body>
+</html>
+
